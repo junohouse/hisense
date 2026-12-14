@@ -24,6 +24,36 @@ one. Nothing to press first — it appears on its own once this driver's first c
 TV — and it is entered through the `pair` action on the device, not through setup. Until it is
 entered, commands reach the TV and are ignored.
 
+## Over IR: `hisense.tv.ir`
+
+For a set from before VIDAA, which has no broker for `hisense.tv` to reach. Pick the IR
+variant when adding the television and bind an emitter to its IR connection.
+
+| | `hisense.tv` | `hisense.tv.ir` |
+|---|---|---|
+| how | MQTT, over the network | IR emitter |
+| runtime | wasm | `commands.toml`, no code |
+| power | on / off | toggle only — a room cannot power it |
+| input | discrete | Input key only — a room cannot pick one |
+| volume | set, up/down, mute | up/down, mute, hold to ramp |
+| apps | listed and launched | d-pad, transport, Home |
+| state | reported | none |
+
+Codes: Flipper-IRDB (CC0) at `677dcea60a8b`, the 65K3300UW and K321UW files, which agree. Check
+power, volume and the d-pad on the real set before relying on it, and try to learn a discrete
+power-on: until there is one, "watch" in a room cannot turn this set on.
+
+Over IR nothing comes back, so this driver reports no state — not power, not input, not what
+is playing — rather than guess one that goes stale the first time somebody picks up the real
+remote. That decides what is mapped: core's pathfinder sends `on` and `set_input` on every
+route unless the device has *reported* already being there, so those are mapped only to
+discrete codes, never to a toggle. `cargo test --test ir` drives every command into a fake
+emitter with driver-sdk's `ir::Rig`; `junodrv check` runs the same check at pack time.
+
+Codes are written in protocol form (`NEC1 D S F`) and rendered to Pronto by `junodrv pack`. A
+key the table lacks can be learned from the real remote — capture it (a Flipper Zero is the
+simplest) and `junodrv ir <capture.ir>` prints the line to add.
+
 ## Building
 
 ```bash

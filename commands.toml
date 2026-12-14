@@ -1,0 +1,54 @@
+# Hisense TV over IR — `hisense.tv.ir`, the whole driver.
+#
+# `on`, `off` and `set_input` are left unmapped on purpose. Core's pathfinder sends `on` to a
+# screen whenever it routes a room to it, unless the screen has *reported* being on — and an IR
+# set never reports anything. Mapping `on` to the power toggle would turn the set off every time
+# somebody picked a source while it was on. `set_input` and the Input key, which opens a menu,
+# are the same mistake. Unmapped, core logs that there is no mapping and the set stays put.
+
+command.power_toggle = { control = 1, invoke = "send", args = { code = "power" } }
+command.pulse_input  = { control = 1, invoke = "send", args = { code = "input" } }
+command.volume_up    = { control = 1, invoke = "send", args = { code = "volume_up" } }
+command.volume_down  = { control = 1, invoke = "send", args = { code = "volume_down" } }
+command.mute_toggle  = { control = 1, invoke = "send", args = { code = "mute" } }
+
+# The set's own apps.
+command.play  = { control = 1, invoke = "send", args = { code = "play" } }
+command.pause = { control = 1, invoke = "send", args = { code = "pause" } }
+command.stop  = { control = 1, invoke = "send", args = { code = "stop" } }
+command.scan_forward = { control = 1, invoke = "send", args = { code = "scan_forward" } }
+command.scan_reverse = { control = 1, invoke = "send", args = { code = "scan_reverse" } }
+command.dpad = { control = 1, invoke = "send", args = { code = "{key}" } }
+command.open_app_launcher = { control = 1, invoke = "send", args = { code = "home" } }
+
+# One `hold` for both proxies: volume on the screen, arrows and scan on the apps. A held NEC key
+# sends the short repeat frame, as the remote does.
+command.hold    = { control = 1, invoke = "start_repeat", args = { code = "{what}" } }
+command.release = { control = 1, invoke = "stop_repeat" }
+
+[ir]
+# Flipper-IRDB (CC0) at 677dcea60a8b, TVs/Hisense/Hisense_65K3300UW.ir — a pre-VIDAA K-series
+# set — and Hisense_K321UW.ir, the same series a generation earlier, which agrees on every key
+# the two share. Four more Hisense files (58R5, EN3Y39H, 32A4HAU, ZDB2190126) send the same
+# power and input. `hisense.tv`'s VIDAA sets and Hisense's Roku and Android sets use other codes.
+codes.power       = "NEC1 0 191 13"
+codes.input       = "NEC1 0 191 18"
+codes.volume_up   = "NEC1 0 191 68"
+codes.volume_down = "NEC1 0 191 67"
+codes.mute        = "NEC1 0 191 14"
+
+codes.play         = "NEC1 0 191 168"
+codes.pause        = "NEC1 0 191 169"
+codes.stop         = "NEC1 0 191 90"
+codes.scan_forward = "NEC1 0 191 89"
+codes.scan_reverse = "NEC1 0 191 88"
+
+codes.up     = "NEC1 0 191 22"
+codes.down   = "NEC1 0 191 23"
+codes.left   = "NEC1 0 191 25"
+codes.right  = "NEC1 0 191 24"
+codes.select = "NEC1 0 191 21"
+codes.back   = "NEC1 0 191 72"
+codes.menu   = "NEC1 0 191 20"   # "Options" on the 2015 remote, "Menu" on the K321
+codes.home   = "NEC1 0 191 32"
+codes.info   = "NEC1 0 191 12"
