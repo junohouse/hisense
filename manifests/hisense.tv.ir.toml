@@ -23,7 +23,7 @@ id = 2
 type = "tv"
 primary = true
 name = "Screen"
-capabilities = { has_volume = true, has_hold = true }
+capabilities = { has_volume = true }
 
 # The set's own smart apps, driven blind: the d-pad, transport, and Home. No app list and no
 # launching by name — over IR there is nothing to read one from.
@@ -31,7 +31,7 @@ capabilities = { has_volume = true, has_hold = true }
 id = 1
 type = "media_player"
 name = "Smart TV"
-capabilities = { has_transport = true, has_scan = true, has_dpad = true, has_hold = true, has_app_launcher = true, is_video_source = true, is_audio_source = true }
+capabilities = { has_transport = true, has_scan = true, has_dpad = true, has_app_launcher = true, is_video_source = true, is_audio_source = true }
 
 [[control]]
 id = 1

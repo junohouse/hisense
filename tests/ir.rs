@@ -1,6 +1,6 @@
 //! `hisense.tv.ir` pressed into a fake `ir_out` port. See `commands.toml`.
 
-use sdk::ir::{Rig, to_pronto};
+use driver_sdk::ir::{Rig, to_pronto};
 use serde_json::json;
 
 fn rig() -> Rig {
@@ -31,11 +31,17 @@ fn route_commands_are_never_a_toggle() {
 }
 
 #[test]
-fn both_proxies_hold_their_own_keys() {
+fn both_proxies_reach_the_port() {
     let tv = rig();
-    let vol = tv.press("tv", "hold", json!({ "what": "volume_down" })).unwrap();
-    assert_eq!((vol.invoke.as_str(), vol.code), ("start_repeat", code("NEC1 0 191 67")));
-    let ff = tv.press("media_player", "hold", json!({ "what": "scan_forward" })).unwrap();
-    assert_eq!(ff.code, code("NEC1 0 191 89"));
+    assert_eq!(tv.press("tv", "volume_down", json!({})).unwrap().code, code("NEC1 0 191 67"));
+    assert_eq!(tv.press("media_player", "scan_forward", json!({})).unwrap().code, code("NEC1 0 191 89"));
     assert_eq!(tv.press("media_player", "dpad", json!({ "key": "select" })).unwrap().code, code("NEC1 0 191 21"));
+}
+
+/// The house's emitter is an openHC controller, whose ports cannot hold a key. Everything this
+/// driver offers has to work there too.
+#[test]
+fn works_on_a_port_that_cannot_hold() {
+    let r = rig().on_port(json!({ "supports_repeat": false })).check();
+    assert!(r.errors.is_empty(), "{:#?}", r.errors);
 }

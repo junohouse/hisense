@@ -21,10 +21,9 @@ command.scan_reverse = { control = 1, invoke = "send", args = { code = "scan_rev
 command.dpad = { control = 1, invoke = "send", args = { code = "{key}" } }
 command.open_app_launcher = { control = 1, invoke = "send", args = { code = "home" } }
 
-# One `hold` for both proxies: volume on the screen, arrows and scan on the apps. A held NEC key
-# sends the short repeat frame, as the remote does.
-command.hold    = { control = 1, invoke = "start_repeat", args = { code = "{what}" } }
-command.release = { control = 1, invoke = "stop_repeat" }
+# No `hold`. A driver cannot see whether the port it is wired to can keep a key down, and an
+# openHC controller's cannot (`supports_repeat = false`), so offering it would be refused there.
+# A held button arrives as repeated presses instead.
 
 [ir]
 # Flipper-IRDB (CC0) at 677dcea60a8b, TVs/Hisense/Hisense_65K3300UW.ir — a pre-VIDAA K-series
