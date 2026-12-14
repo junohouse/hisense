@@ -1,0 +1,39 @@
+[driver]
+id = "hisense.tv.ir"
+name = "Hisense TV (IR)"
+manufacturer = "Hisense"
+icon = "https://static.wixstatic.com/media/501651_75272158b1bf43998c19d324ac68b98c%7Emv2.png/v1/fill/w_192%2Ch_192%2Clg_1%2Cusm_0.66_1.00_0.01/501651_75272158b1bf43998c19d324ac68b98c%7Emv2.png"
+version = "1.0.0"
+# The same television as `hisense.tv`, over an emitter instead of its MQTT broker — for the
+# sets that have no broker: everything before VIDAA, which is what the network driver needs.
+# One product with two ways in, the same arrangement as `apple.tv.ir`.
+variant_of = "hisense.tv"
+# No code. Everything is in `commands.toml`, so an IR-only house never loads the wasm module.
+runtime = "declarative"
+log_level = "info"
+
+# The network driver's shape, honestly narrowed.
+#
+# No `has_discrete_power` and no `has_discrete_input`: the remote has a power toggle and an
+# Input key that opens a menu, and no public source gives discrete codes for either. No state:
+# IR has no way back, so nothing here is reported rather than guessed. See `commands.toml` for
+# what that means for `on` and `set_input`.
+[[proxy]]
+id = 2
+type = "tv"
+primary = true
+name = "Screen"
+capabilities = { has_volume = true }
+
+# The set's own smart apps, driven blind: the d-pad, transport, and Home. No app list and no
+# launching by name — over IR there is nothing to read one from.
+[[proxy]]
+id = 1
+type = "media_player"
+name = "Smart TV"
+capabilities = { has_transport = true, has_scan = true, has_dpad = true, has_app_launcher = true, is_video_source = true, is_audio_source = true }
+
+[[control]]
+id = 1
+kind = "ir_out"
+name = "IR Emitter"
