@@ -58,25 +58,15 @@ const TV: LocalId = 2;
 fn connection_id(sourcename: &str) -> Option<LocalId> {
     let name = sourcename.trim();
     if let Some(n) = name.strip_prefix("HDMI") {
-        return n.trim().parse::<LocalId>().ok().filter(|n| (1..=99).contains(n)).map(|n| 1000 + n);
+        return media::hdmi(n);
     }
     match name.to_ascii_uppercase().as_str() {
-        "AV" | "COMPOSITE" => Some(1101),
-        "COMPONENT" => Some(1102),
-        "TV" => Some(1201),
+        "AV" | "COMPOSITE" => Some(media::COMPOSITE),
+        "COMPONENT" => Some(media::COMPONENT),
+        "TV" => Some(media::TUNER),
         // Anything else this model happens to list. Reported rather than dropped would mean
         // inventing an id for a name nobody here has seen, and ids have to be stable.
         _ => None,
-    }
-}
-
-/// What kind of cable a source takes, for the pathfinder's own vocabulary.
-fn signal_class(sourcename: &str) -> &'static str {
-    match connection_id(sourcename) {
-        Some(1101) => "COMPOSITE",
-        Some(1102) => "COMPONENT",
-        Some(1201) => "RF_UHF_VHF",
-        _ => "HDMI",
     }
 }
 
@@ -114,33 +104,6 @@ impl Hisense {
     fn apps(inst: &Instance) -> Vec<Value> {
         inst.scratch.get("apps").and_then(Value::as_array).cloned().unwrap_or_default()
     }
-}
-
-fn normalize(s: &str) -> String {
-    s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
-}
-
-/// Exact, then prefix, then substring: "netflix" -> "Netflix", "prime" -> "Prime Video". People
-/// do not say an app's full installed name. Returns the best-matching entry's index.
-fn best_match<'a>(want: &str, names: impl Iterator<Item = &'a str>) -> Option<usize> {
-    let want_norm = normalize(want);
-    let mut best: Option<(u8, usize)> = None;
-    for (i, name) in names.enumerate() {
-        let n = normalize(name);
-        let rank = if n == want_norm {
-            0
-        } else if n.starts_with(&want_norm) || want_norm.starts_with(&n) {
-            1
-        } else if n.contains(&want_norm) || want_norm.contains(&n) {
-            2
-        } else {
-            continue;
-        };
-        if best.is_none_or(|(r, _)| rank < r) {
-            best = Some((rank, i));
-        }
-    }
-    best.map(|(_, i)| i)
 }
 
 impl DriverModule for Hisense {
@@ -181,9 +144,10 @@ impl DriverModule for Hisense {
             let Some(mac) = inst.property("MAC address").as_str().filter(|s| !s.is_empty()) else {
                 return vec![HostCall::warn("hisense: set the MAC address on this device first")];
             };
-            let mut a = Args::new();
-            a.insert("on".into(), json!(true));
-            return vec![HostCall::Wol { mac: mac.into() }, HostCall::notify(TV, "power_changed", a)];
+            return vec![
+                HostCall::Wol { mac: mac.into() },
+                HostCall::notify(TV, "power_changed", driver_sdk::args([("on", json!(true))])),
+            ];
         }
 
         if inst.property("Address").as_str().filter(|s| !s.is_empty()).is_none() {
@@ -196,7 +160,7 @@ impl DriverModule for Hisense {
             };
             let apps = Hisense::apps(inst);
             let names = apps.iter().map(|a| a.get("name").and_then(Value::as_str).unwrap_or(""));
-            let Some(i) = best_match(want, names) else {
+            let Some(i) = media::best_match(want, names) else {
                 let known: Vec<&str> =
                     apps.iter().filter_map(|a| a.get("name").and_then(Value::as_str)).collect();
                 return vec![HostCall::warn(format!(
@@ -206,11 +170,9 @@ impl DriverModule for Hisense {
             };
             let app = &apps[i];
             let name = app.get("name").and_then(Value::as_str).unwrap_or(want).to_string();
-            let mut a = Args::new();
-            a.insert("app".into(), json!(name));
             return vec![
                 Hisense::publish("ui_service", "launchapp", app.to_string()),
-                HostCall::notify(MEDIA, "app_changed", a),
+                HostCall::notify(MEDIA, "app_changed", driver_sdk::args([("app", json!(name))])),
             ];
         }
 
@@ -230,11 +192,13 @@ impl DriverModule for Hisense {
                 let Some(level) = args.get("level").and_then(Value::as_u64) else {
                     return vec![HostCall::warn("hisense: set_volume needs a level")];
                 };
-                let mut a = Args::new();
-                a.insert("level".into(), json!(level));
                 return vec![
                     Hisense::publish("platform_service", "changevolume", level.to_string()),
-                    HostCall::notify(TV, "volume_changed", a),
+                    HostCall::notify(
+                        TV,
+                        "volume_changed",
+                        driver_sdk::args([("level", json!(level))]),
+                    ),
                 ];
             }
 
@@ -258,11 +222,13 @@ impl DriverModule for Hisense {
                 let sourceid = source.get("sourceid").and_then(Value::as_str).unwrap_or_default();
                 let name = source.get("sourcename").and_then(Value::as_str).unwrap_or_default();
                 let payload = json!({ "sourceid": sourceid, "sourcename": name }).to_string();
-                let mut a = Args::new();
-                a.insert("connection".into(), json!(conn));
                 return vec![
                     Hisense::publish("ui_service", "changesource", payload),
-                    HostCall::notify(TV, "input_changed", a),
+                    HostCall::notify(
+                        TV,
+                        "input_changed",
+                        driver_sdk::args([("connection", json!(conn))]),
+                    ),
                 ];
             }
 
@@ -289,26 +255,22 @@ impl DriverModule for Hisense {
         let mut out = vec![Hisense::send_key(key)];
         match cmd {
             "play" => {
-                let mut a = Args::new();
-                a.insert("state".into(), json!("playing"));
+                let a = driver_sdk::args([("state", json!("playing"))]);
                 out.push(HostCall::notify(MEDIA, "transport_changed", a));
             }
             "pause" => {
-                let mut a = Args::new();
-                a.insert("state".into(), json!("paused"));
+                let a = driver_sdk::args([("state", json!("paused"))]);
                 out.push(HostCall::notify(MEDIA, "transport_changed", a));
             }
             "stop" => {
-                let mut a = Args::new();
-                a.insert("state".into(), json!("stopped"));
+                let a = driver_sdk::args([("state", json!("stopped"))]);
                 out.push(HostCall::notify(MEDIA, "transport_changed", a));
             }
             "off" => {
-                let mut a = Args::new();
-                a.insert("on".into(), json!(false));
+                let a = driver_sdk::args([("on", json!(false))]);
                 out.push(HostCall::notify(TV, "power_changed", a));
             }
-            // power_toggle and mute_toggle: no optimiztic notify. There is only the one key,
+            // power_toggle and mute_toggle: no optimistic notify. There is only the one key,
             // so which way it just went is a guess this driver is not in a better position to
             // make than waiting for the TV to say so on its own.
             _ => {}
@@ -349,8 +311,7 @@ impl DriverModule for Hisense {
         // A volume report, from `getvolume` or pushed on its own after a hardware remote
         // changes it.
         if let Some(level) = msg.get("volume_value").and_then(Value::as_u64) {
-            let mut a = Args::new();
-            a.insert("level".into(), json!(level));
+            let a = driver_sdk::args([("level", json!(level))]);
             return vec![HostCall::notify(TV, "volume_changed", a)];
         }
 
@@ -366,17 +327,8 @@ impl DriverModule for Hisense {
                     .iter()
                     .filter_map(|s| {
                         let name = s.get("sourcename").and_then(Value::as_str)?;
-                        Some(ConnectionDecl {
-                            id: connection_id(name)?,
-                            // The screen's jacks, not the streamer's. `proxy` became optional
-                            // in the SDK — absent means the device's own, which is the honest
-                            // answer for a lead carrying several things at once; an HDMI input
-                            // belongs to the panel specifically, so it still names one.
-                            proxy: Some(TV),
-                            dir: Direction::Consumer,
-                            class: signal_class(name).into(),
-                            name: name.trim().to_string(),
-                        })
+                        // The screen's jacks, not the streamer's.
+                        Some(media::input(connection_id(name)?, TV, name.trim()))
                     })
                     .collect();
                 return vec![HostCall::Connections { connections }];
@@ -389,9 +341,7 @@ impl DriverModule for Hisense {
                     .iter()
                     .map(|a| a.get("iconUrl").and_then(Value::as_str).unwrap_or(""))
                     .collect();
-                let mut a = Args::new();
-                a.insert("apps".into(), json!(names));
-                a.insert("app_icons".into(), json!(icons));
+                let a = driver_sdk::args([("apps", json!(names)), ("app_icons", json!(icons))]);
                 return vec![HostCall::notify(MEDIA, "apps_changed", a)];
             }
             return Vec::new();
@@ -402,8 +352,7 @@ impl DriverModule for Hisense {
         if let Some(name) = msg.get("sourcename").and_then(Value::as_str)
             && let Some(id) = connection_id(name)
         {
-            let mut a = Args::new();
-            a.insert("connection".into(), json!(id));
+            let a = driver_sdk::args([("connection", json!(id))]);
             return vec![HostCall::notify(TV, "input_changed", a)];
         }
 
@@ -412,8 +361,7 @@ impl DriverModule for Hisense {
 
     fn on_bind(&self, _inst: &mut Instance) -> Vec<HostCall> {
         let mut out = Vec::new();
-        let mut a = Args::new();
-        a.insert("online".into(), json!(true));
+        let a = driver_sdk::args([("online", json!(true))]);
         out.push(HostCall::notify(MEDIA, "online_changed", a));
         out.push(HostCall::Subscribe { topic: "/remoteapp/mobile/broadcast/#".into() });
         out.push(HostCall::Subscribe { topic: format!("/remoteapp/mobile/{CLIENT}/#") });
@@ -522,18 +470,35 @@ mod tests {
     use super::*;
 
     fn mqtt(data: &str) -> Args {
-        let mut a = Args::new();
-        a.insert("data".into(), json!(data));
-        a
+        driver_sdk::args([("data", json!(data))])
     }
 
+    /// An applist entry with no name is not a wildcard: before the matcher moved into the SDK,
+    /// `"netflix"` would have launched it, because every name starts with `""`.
     #[test]
-    fn app_names_match_the_way_people_say_them() {
-        let names = ["Netflix", "Prime Video", "Disney+", "The Roku Channel"];
-        assert_eq!(best_match("netflix", names.into_iter()), Some(0));
-        assert_eq!(best_match("prime", names.into_iter()), Some(1));
-        assert_eq!(best_match("disney", names.into_iter()), Some(2));
-        assert_eq!(best_match("hbo", names.into_iter()), None);
+    fn launch_app_skips_an_unnamed_app() {
+        let driver = Hisense;
+        let mut inst = Instance::default();
+        inst.properties.insert("Address".into(), json!("10.0.0.5"));
+        inst.scratch.insert("apps".into(), json!([{"name": ""}, {"name": "YouTube"}]));
+
+        let calls = driver.on_command(&mut inst, MEDIA, "launch_app", &app("netflix"));
+        assert!(
+            matches!(calls.as_slice(), [HostCall::Log { level, .. }] if level == "warn"),
+            "expected a warning, got {calls:?}"
+        );
+
+        let calls = driver.on_command(&mut inst, MEDIA, "launch_app", &app("youtube"));
+        let [HostCall::Publish { topic, payload }, HostCall::Notify { .. }] = calls.as_slice()
+        else {
+            panic!("expected a publish and a notify, got {calls:?}");
+        };
+        assert!(topic.ends_with("/actions/launchapp"));
+        assert!(payload.contains("YouTube"));
+    }
+
+    fn app(name: &str) -> Args {
+        driver_sdk::args([("app", json!(name))])
     }
 
     /// A sourcelist and an applist arrive on topics this driver does not fully control the
@@ -582,8 +547,7 @@ mod tests {
         let driver = Hisense;
         let mut inst = Instance::default();
         inst.properties.insert("Address".into(), json!("10.0.0.5"));
-        let mut a = Args::new();
-        a.insert("connection".into(), json!(1002u64));
+        let a = driver_sdk::args([("connection", json!(1002u64))]);
         let calls = driver.on_command(&mut inst, TV, "set_input", &a);
         assert!(
             matches!(calls.as_slice(), [HostCall::Log { level, .. }] if level == "warn"),
@@ -600,8 +564,7 @@ mod tests {
             "sources".into(),
             json!([{"sourceid": "4", "sourcename": "HDMI 2"}]),
         );
-        let mut a = Args::new();
-        a.insert("connection".into(), json!(1002u64));
+        let a = driver_sdk::args([("connection", json!(1002u64))]);
         let calls = driver.on_command(&mut inst, TV, "set_input", &a);
         let [HostCall::Publish { topic, payload }, HostCall::Notify { .. }] = calls.as_slice()
         else {
